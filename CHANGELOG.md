@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Performance
+
+- The kanban event-store poller fingerprints the card store only while a client is subscribed to `/api/events`, and off the event loop. It globbed and stat-ed every card event log once a second (about 17,000 paths on noroc2027), which kept an idle dashboard at about 10% of a core.
+
 ### Security
 
 - Raised `cryptography` to `>=50.0.0`, `mcp` to `>=1.30.0`, `PyJWT` to `>=2.15.0` and `starlette` to `>=1.3.1` to clear the 2026-11-13 dependency sweep findings.
