@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- The kanban CAB chip's `human_decision` shows the latest vote skcoord actually counts: a verified signed grant, or a rejection by a named voter. Since skcoord card bada5c86 it looked only for a voter literally named `human`, so it showed nothing for a signed approval and still showed "approved" for a placeholder vote that decides nothing.
+
 ### Performance
 
 - The kanban event-store poller fingerprints the card store only while a client is subscribed to `/api/events`, and off the event loop. It globbed and stat-ed every card event log once a second (about 17,000 paths on noroc2027), which kept an idle dashboard at about 10% of a core.

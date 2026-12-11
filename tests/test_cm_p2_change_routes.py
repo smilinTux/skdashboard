@@ -544,6 +544,8 @@ def test_kanban_chip_payload_shape_on_a_bare_change(app, home):
 
 
 def test_kanban_chip_payload_cab_tally_and_human_decision(app, home):
+    """An unsigned approval, even one written as the ``human`` seat, is
+    tallied but decides nothing (skcoord card bada5c86)."""
     mgr = ITILManager(home)
     chg = mgr.propose_change(title="chip test cab", change_type="normal", managed_by="lumina")
     mgr.submit_cab_vote(chg.id, agent="opus", decision="approved")
@@ -555,7 +557,44 @@ def test_kanban_chip_payload_cab_tally_and_human_decision(app, home):
     assert card["chips"]["cab"]["approved"] == 2
     assert card["chips"]["cab"]["abstain"] == 1
     assert card["chips"]["cab"]["rejected"] == 0
+    assert card["chips"]["cab"]["human_decision"] is None
+    assert card["itil_status"] == "proposed"
+
+
+def test_kanban_chip_shows_a_signed_approval(app, home, monkeypatch, tmp_path):
+    import cab_grants
+
+    cab_grants.pin(monkeypatch, tmp_path)
+    mgr = ITILManager(home)
+    chg = mgr.propose_change(title="chip signed", change_type="normal", managed_by="lumina")
+    grant = cab_grants.envelope(chg.id)
+    mgr.submit_cab_vote(
+        chg.id,
+        agent=grant["issuer"],
+        decision="approved",
+        subject=grant["issuer"],
+        subject_role=grant["issuer_role"],
+        subject_fingerprint=grant["issuer_fingerprint"],
+        authorization_id=grant["authorization_id"],
+        authorization=grant,
+    )
+
+    card = _change_brief(_get_kanban(app), chg.id)
+
     assert card["chips"]["cab"]["human_decision"] == "approved"
+
+
+def test_kanban_chip_shows_a_named_rejection(app, home):
+    mgr = ITILManager(home)
+    chg = mgr.propose_change(title="chip veto", change_type="normal", managed_by="lumina")
+    mgr.submit_cab_vote(chg.id, agent="opus", decision="approved")
+    mgr.submit_cab_vote(
+        chg.id, agent="dashboard", decision="rejected", subject="device:ab12cd34"
+    )
+
+    card = _change_brief(_get_kanban(app), chg.id)
+
+    assert card["chips"]["cab"]["human_decision"] == "rejected"
 
 
 # The validation/window chip cases below test dashboard_kanban's own chip
