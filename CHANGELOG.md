@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Performance
+
+- The kanban event-store poller fingerprints the card store only while a client is subscribed to `/api/events`, and off the event loop. It globbed and stat-ed every card event log once a second (about 17,000 paths on noroc2027), which kept an idle dashboard at about 10% of a core.
+
 ### Security
 
 - The cab-vote route follows skcoord's signed-grant rule (card bada5c86). A verified

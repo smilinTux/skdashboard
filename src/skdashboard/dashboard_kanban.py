@@ -745,14 +745,23 @@ async def poll_event_store(home: Path, interval: float = 1.0) -> None:
 
     Catches mutations made outside this process (other agents, the runner). The
     operator's own dashboard mutations also publish directly for instant echo.
+
+    The fingerprint globs and stats every card event log (about 17,000 paths on
+    noroc2027, 2026-12-10), which kept an idle dashboard at about 10% of a core.
+    It now runs only while someone is subscribed to the event stream, and in a
+    worker thread so it never blocks the event loop. A new subscriber loads the
+    board itself, so the first poll after a quiet spell only takes a baseline.
     """
-    last = _cards_fingerprint(home)
+    last: int | None = None
     while True:
         await asyncio.sleep(interval)
+        if BUS.subscriber_count == 0:
+            last = None
+            continue
         try:
-            cur = _cards_fingerprint(home)
-            if cur != last:
-                last = cur
+            cur = await asyncio.to_thread(_cards_fingerprint, home)
+            if last is not None and cur != last:
                 BUS.publish({"type": "board_changed"}, public=True)
+            last = cur
         except Exception as exc:  # noqa: BLE001
             logger.debug("event-store poll error: %s", exc)
