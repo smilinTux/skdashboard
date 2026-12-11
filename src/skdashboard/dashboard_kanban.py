@@ -179,11 +179,12 @@ def _card_brief(c, home: Path | None = None) -> dict:
 def _cab_chip(change_id: str, home: Path | None) -> dict:
     """CAB tally chip: ``{approved, rejected, abstain, human_decision}``.
 
-    ``human_decision`` is the "human" identity's own vote decision
-    (``"approved"``/``"rejected"``/``"abstain"``), or ``None`` when the human
-    seat has not voted yet - a more specific marker than a bare boolean,
-    matching how ``_fold_change``'s CAB derivation itself treats the
-    ``human`` voter as the deciding identity (skcoord.itil).
+    ``human_decision`` is the decision of the latest vote skcoord actually
+    COUNTS (card bada5c86): a vote carrying a verified signed grant from a
+    pinned human approver, or a rejection by a named voter (a veto is
+    fail-safe). An unsigned approval, a device seat's approval, or anything a
+    placeholder voter such as ``human`` writes is tallied but decides nothing,
+    so the chip shows ``None`` for it, matching the change's real status.
     """
     tally = {"approved": 0, "rejected": 0, "abstain": 0, "human_decision": None}
     if home is None:
@@ -196,9 +197,21 @@ def _cab_chip(change_id: str, home: Path | None) -> dict:
         return tally
     for v in votes:
         tally[v.decision.value] = tally.get(v.decision.value, 0) + 1
-        if v.agent == "human":
+        if _vote_decides(v):
             tally["human_decision"] = v.decision.value
     return tally
+
+
+def _vote_decides(vote) -> bool:
+    """Whether skcoord counts *vote* toward the change's CAB outcome."""
+    try:
+        from skcoord.itil import _counting_rejections, _is_authenticated_vote
+    except ImportError:  # skcoord before bada5c86: the "human" seat decided
+        return vote.agent == "human"
+    try:
+        return _is_authenticated_vote(vote) or bool(_counting_rejections([vote]))
+    except Exception:  # noqa: BLE001 - chip rendering must never break the board
+        return False
 
 
 def _validation_chip(validation: dict | None, prepared_pr: dict | None) -> dict | None:
