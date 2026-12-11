@@ -322,7 +322,9 @@ function wireChangeControls(panel, change) {
     try {
       const result = await postChange(change.id, "cab-vote", { decision: button.dataset.cabDecision, conditions }, token);
       panel.querySelector("#cab-token").value = "";
-      toast(`${result.decision} by verified operator`);
+      toast(result.counts === false
+        ? `${result.decision} recorded; an approval counts only with a signed CapAuth grant (itil cab authorize)`
+        : `${result.decision} by ${result.voter || "verified operator"}`);
       loadOverview(); loadChanges(); openRecord("change", change.id);
     } catch (e) { toast(e.message, true); }
   }));

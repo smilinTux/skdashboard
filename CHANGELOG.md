@@ -4,6 +4,14 @@
 
 ### Security
 
+- The cab-vote route follows skcoord's signed-grant rule (card bada5c86). A verified
+  operator session is a device, so its vote is now recorded under `device:<fp>`
+  instead of the placeholder `human` and never approves on its own; a rejection
+  from it still blocks. An approval counts only when the body carries the signed
+  CapAuth grant `itil cab authorize` writes and it verifies against a pinned
+  approver key. The route checks this before writing anything, so a bad grant
+  gets a 403 and leaves no vote. The response says whether the vote counts.
+
 - Raised `cryptography` to `>=50.0.0`, `mcp` to `>=1.30.0`, `PyJWT` to `>=2.15.0` and `starlette` to `>=1.3.1` to clear the 2026-11-13 dependency sweep findings.
 
 - Add Authentik as a dashboard login provider (`--oidc-provider authentik`).
