@@ -771,6 +771,42 @@ def _json(data: dict):
     )
 
 
+def _cab_grant_identity(grant, change_id: str, decision: str):
+    """Vote identity fields for a signed CAB grant, or a refusal reason.
+
+    Returns ``(fields, None)`` with the ``submit_cab_vote`` keyword arguments
+    that bind the vote to the grant's issuer, or ``({}, reason)`` when the grant
+    does not verify against a pinned human approver for this change and decision.
+    """
+    try:
+        from types import SimpleNamespace
+
+        from skcoord.cab_authorization import verify_vote_authorization
+    except ImportError:
+        return {}, "this skcoord release cannot verify signed CAB grants"
+    if not isinstance(grant, dict):
+        return {}, "authorization must be a signed CapAuth grant object"
+    fields = {
+        "subject": str(grant.get("issuer") or "").strip(),
+        "subject_role": str(grant.get("issuer_role") or ""),
+        "subject_fingerprint": str(grant.get("issuer_fingerprint") or ""),
+        "authorization_id": str(grant.get("authorization_id") or ""),
+        "authorization": grant,
+    }
+    probe = SimpleNamespace(
+        change_id=change_id,
+        agent=fields["subject"],
+        decision=decision,
+        subject_role=fields["subject_role"],
+        subject_fingerprint=fields["subject_fingerprint"],
+        authorization_id=fields["authorization_id"],
+        authorization=grant,
+    )
+    if not verify_vote_authorization(probe, change_id=change_id):
+        return {}, "the signed grant does not verify against a pinned CAB approver"
+    return fields, None
+
+
 def create_app(
     home: Path,
     *,
@@ -1333,11 +1369,16 @@ def create_app(
         session proves a human is at the keyboard. The self-asserted
         ``X-SK-Actor`` header can never satisfy this route.
 
-        SKCoord currently recognizes the reserved voter ``human`` as the
-        CAB-major approval. The verified device subject is therefore kept in
-        the consent event and vote conditions while ``subject="human"`` binds
-        the fold-visible vote. This bridge can be removed when SKCoord carries
-        voter role separately from voter identity.
+        The vote is bound to the verified device subject (``device:<fp>``).
+        Since skcoord card bada5c86 a device session is a machine identity and
+        the bare ``human`` label names no one, so such a vote is recorded but
+        never approves: a rejection by the named device still blocks (a veto
+        is fail-safe), an approval does not count. An approval counts only
+        when the body carries ``authorization``, the signed CapAuth grant
+        ``itil cab authorize`` writes, and it verifies against a pinned human
+        approver key (``skcoord.cab_authorization``). The grant is checked
+        here before anything is written, so a forged or stale one is refused
+        with 403 and leaves no vote; skcoord re-verifies it at fold time.
         """
         from skcoord.itil import Change, ITILManager
         from starlette.responses import Response
@@ -1391,6 +1432,17 @@ def create_app(
                 media_type="application/json",
             )
 
+        grant = body.get("authorization")
+        vote_identity: dict = {"subject": actor_id}
+        if grant is not None:
+            vote_identity, refusal = _cab_grant_identity(grant, rid, cab_decision)
+            if refusal is not None:
+                return Response(
+                    json.dumps({"error": refusal}),
+                    status_code=403,
+                    media_type="application/json",
+                )
+
         supplied_conditions = str(body.get("conditions") or "").strip()
         audit_prefix = (
             f"verified operator {actor_id}; session {verified_actor['session']}"
@@ -1403,14 +1455,23 @@ def create_app(
         _persist_change_consent(
             request, mgr, rid=rid, capability="change.cab_vote", decision=gate
         )
-        vote = mgr.submit_cab_vote(
-            rid,
-            agent=actor_id,
-            decision=cab_decision,
-            conditions=conditions,
-            subject="human",
-        )
+        try:
+            vote = mgr.submit_cab_vote(
+                rid,
+                agent=actor_id,
+                decision=cab_decision,
+                conditions=conditions,
+                **vote_identity,
+            )
+        except ValueError as exc:
+            # skcoord refuses an unsigned vote over a signed one, or an older grant.
+            return Response(
+                json.dumps({"error": str(exc)}),
+                status_code=409,
+                media_type="application/json",
+            )
         chg = mgr._fold_record(mgr.changes_dir, rid, Change)
+        signed = grant is not None
         dk.BUS.publish(
             {"type": "card_changed", "id": chg.id, "actor": actor_id}, public=True
         )
@@ -1422,6 +1483,9 @@ def create_app(
                 "decision": vote.decision.value,
                 "operator": actor_id,
                 "verified": True,
+                "voter": vote.agent,
+                "signed": signed,
+                "counts": signed or cab_decision == "rejected",
                 "conditions": supplied_conditions,
             }
         )

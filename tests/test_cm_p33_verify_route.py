@@ -29,6 +29,7 @@ import json
 import tempfile
 from pathlib import Path
 
+import cab_grants
 import pytest
 from skcoord.itil import ITILManager
 
@@ -79,6 +80,12 @@ def app(home):
 
 
 @pytest.fixture(autouse=True)
+def _pinned_approver(monkeypatch, home):
+    """A throwaway pinned CAB approver, so seeded changes carry a real signed approval."""
+    cab_grants.pin(monkeypatch, home)
+
+
+@pytest.fixture(autouse=True)
 def _open_gate(monkeypatch):
     """Default every test to the loopback-open dev gate; auth tests override
     this explicitly."""
@@ -92,7 +99,7 @@ def _seed_deployed_change(home, *, deploy_note="deploy step reported success"):
     chg = mgr.propose_change(
         title="deployed change", change_type="normal", managed_by="lumina", rollback_plan="revert"
     )
-    mgr.submit_cab_vote(chg.id, agent="human", decision="approved")
+    cab_grants.approve(mgr, chg.id)
     mgr._append_event(
         mgr.changes_dir,
         chg.id,
