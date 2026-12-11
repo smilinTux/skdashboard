@@ -22,9 +22,10 @@ def _run(bus, fingerprints, monkeypatch, steps):
         return fingerprints[min(len(calls) - 1, len(fingerprints) - 1)]
 
     monkeypatch.setattr(dk, "_cards_fingerprint", fake_fp)
+    monkeypatch.setattr(dk, "BUS", bus)
 
     async def go():
-        task = asyncio.create_task(dk.poll_event_store("h", interval=0.01, bus=bus))
+        task = asyncio.create_task(dk.poll_event_store("h", interval=0.01))
         for step in steps:
             step()
             await asyncio.sleep(0.05)

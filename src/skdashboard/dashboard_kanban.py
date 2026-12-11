@@ -740,7 +740,7 @@ def _cards_fingerprint(home: Path) -> int:
     return total
 
 
-async def poll_event_store(home: Path, interval: float = 1.0, bus: "Bus | None" = None) -> None:
+async def poll_event_store(home: Path, interval: float = 1.0) -> None:
     """Background task: publish ``board_changed`` when the event store changes.
 
     Catches mutations made outside this process (other agents, the runner). The
@@ -752,17 +752,16 @@ async def poll_event_store(home: Path, interval: float = 1.0, bus: "Bus | None" 
     worker thread so it never blocks the event loop. A new subscriber loads the
     board itself, so the first poll after a quiet spell only takes a baseline.
     """
-    bus = BUS if bus is None else bus
     last: int | None = None
     while True:
         await asyncio.sleep(interval)
-        if bus.subscriber_count == 0:
+        if BUS.subscriber_count == 0:
             last = None
             continue
         try:
             cur = await asyncio.to_thread(_cards_fingerprint, home)
             if last is not None and cur != last:
-                bus.publish({"type": "board_changed"}, public=True)
+                BUS.publish({"type": "board_changed"}, public=True)
             last = cur
         except Exception as exc:  # noqa: BLE001
             logger.debug("event-store poll error: %s", exc)
